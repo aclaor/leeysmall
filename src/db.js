@@ -61,6 +61,9 @@ const SCHEMA = [
     used_at TEXT, created_at TEXT DEFAULT (datetime('now')), UNIQUE(promo_id, order_id))`,
   `CREATE INDEX IF NOT EXISTS idx_spins_device ON spins(device)`,
   `CREATE TABLE IF NOT EXISTS stats (day TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, n INTEGER DEFAULT 0, PRIMARY KEY (day, kind, target))`,
+  `CREATE TABLE IF NOT EXISTS staff (email TEXT PRIMARY KEY, name TEXT, pass TEXT NOT NULL, perms TEXT DEFAULT '[]', code TEXT UNIQUE, active INTEGER DEFAULT 1,
+    created_at TEXT DEFAULT (datetime('now')), last_seen TEXT)`,
+  `CREATE TABLE IF NOT EXISTS staff_log (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, action TEXT NOT NULL, at TEXT DEFAULT (datetime('now')))`,
 ];
 
 let ready = null;
@@ -73,7 +76,7 @@ export function ensureSchema(env) {
     if (!(await env.DB.prepare("SELECT 1 FROM settings WHERE key='migr_reviews_v1'").first())) await env.DB.batch([
       env.DB.prepare("UPDATE products SET rating=0, reviews=0 WHERE id NOT IN (SELECT product_id FROM reviews WHERE status='published')"),
       env.DB.prepare("INSERT OR IGNORE INTO settings (key,value) VALUES ('migr_reviews_v1', datetime('now'))")]);
-    for (const sql of ["ALTER TABLE collections ADD COLUMN cover TEXT", "ALTER TABLE products ADD COLUMN sold INTEGER DEFAULT 0",
+    for (const sql of ["ALTER TABLE orders ADD COLUMN emp TEXT", "ALTER TABLE collections ADD COLUMN cover TEXT", "ALTER TABLE products ADD COLUMN sold INTEGER DEFAULT 0",
       "ALTER TABLE discounts ADD COLUMN min_spend REAL DEFAULT 0", "ALTER TABLE discounts ADD COLUMN show INTEGER DEFAULT 0",
       "ALTER TABLE promos ADD COLUMN recur INTEGER DEFAULT 0", "ALTER TABLE products ADD COLUMN video TEXT",
       "ALTER TABLE discounts ADD COLUMN type TEXT DEFAULT 'percent'", "ALTER TABLE discounts ADD COLUMN amount REAL DEFAULT 0", "ALTER TABLE discounts ADD COLUMN max_off REAL DEFAULT 0",

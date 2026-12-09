@@ -78,9 +78,19 @@ const cart = {
 };
 /* ---------- Visitor insights (anonymous daily counts) + add-to-cart offer ---------- */
 const TQ = [];
+// Employee referral links (?emp=CODE): this shopper's visits, checkouts and orders are credited to that employee for 30 days
+function empCode() {
+  try {
+    const c = new URLSearchParams(location.search).get("emp");
+    if (c) { const v = c.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20); if (v) localStorage.lpEmp = JSON.stringify({ c: v, t: Date.now() }); }
+    const s = JSON.parse(localStorage.lpEmp || "null"); return s && Date.now() - s.t < 30 * 864e5 ? s.c : "";
+  } catch { return ""; }
+}
+const EMP = empCode();
 function trk(k, t = "-") {
   try { const key = "lp_t_" + k + ":" + t; if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, "1"); } catch {}
   TQ.push({ k, t: String(t).slice(0, 80) });
+  if (EMP && (k === "visit" || k === "checkout")) TQ.push({ k: "emp_" + k, t: EMP });
   clearTimeout(trk.tm); trk.tm = setTimeout(flushTrack, 250);
 }
 function flushTrack() {
@@ -926,7 +936,7 @@ function checkout() {
   if ($("#cryptoPay")) $("#cryptoPay").onclick = async () => {
     if (!valid()) return; const btn = $("#cryptoPay"), f = form; btn.disabled = true; btn.firstChild.nextSibling.textContent = " Opening crypto payment…";
     try {
-      const r = await api("/api/checkout/crypto", { device: deviceId(), items: items(), code: V.code, shipCode: V.shipCode, country: f.country.value, email: f.email.value, marketing: f.marketing.checked,
+      const r = await api("/api/checkout/crypto", { emp: EMP, device: deviceId(), items: items(), code: V.code, shipCode: V.shipCode, country: f.country.value, email: f.email.value, marketing: f.marketing.checked,
         address: { firstName: f.firstName.value, lastName: f.lastName.value, address1: f.address1.value, address2: f.address2.value, city: f.city.value, province: f.province.value, zip: f.zip.value, phone: f.phone.value } });
       rememberOrder(r.orderId, f.email.value);
       try { sessionStorage.setItem("lp_crypto", JSON.stringify({ id: r.orderId, cart: bag === cart })); } catch {}
@@ -938,7 +948,7 @@ function checkout() {
       style: { layout: "vertical", shape: "pill", label: "pay", height: 48 },
       onClick: (_, actions) => (valid() ? actions.resolve() : actions.reject()),
       createOrder: async () => {
-        const f = form, r = await api("/api/checkout", { device: deviceId(),
+        const f = form, r = await api("/api/checkout", { emp: EMP, device: deviceId(),
           items: items(), code: V.code, shipCode: V.shipCode, country: f.country.value, email: f.email.value, marketing: f.marketing.checked,
           address: { firstName: f.firstName.value, lastName: f.lastName.value, address1: f.address1.value, address2: f.address2.value, city: f.city.value, province: f.province.value, zip: f.zip.value, phone: f.phone.value },
         }).catch((e) => { err(e.message); throw e; });

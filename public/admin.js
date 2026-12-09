@@ -23,21 +23,27 @@ const date = (d) => d ? new Date(d.replace(" ", "T") + "Z").toLocaleString("en-U
 
 function login() {
   root.innerHTML = `<div class="login"><form class="panel" id="lf" style="width:min(380px,100%)"><div class="logo" style="margin-bottom:6px">Leeys<span>Premium</span></div><p class="muted" style="margin-top:0">Admin sign in</p>
-    <div class="field"><input class="inp" type="password" name="pw" placeholder="Admin password" autofocus required></div><button class="btn block">Sign in</button><p id="le" style="color:var(--bad);font-size:14px"></p></form></div>`;
+    <div class="field"><input class="inp" type="email" name="em" placeholder="Employee email (owner: leave empty)"></div>
+    <div class="field"><input class="inp" type="password" name="pw" placeholder="Password" autofocus required></div><button class="btn block">Sign in</button><p id="le" style="color:var(--bad);font-size:14px"></p></form></div>`;
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
-    try { await api("/api/admin/login", "POST", { password: e.target.pw.value }); shell(); } catch (er) { $("#le").textContent = er.message; }
+    try { await api("/api/admin/login", "POST", { email: e.target.em.value.trim(), password: e.target.pw.value }); shell(); } catch (er) { $("#le").textContent = er.message; }
   };
 }
 
+let ME = null;
+const can = (k) => ME && (ME.owner || ME.perms.includes(k));
 async function shell() {
+  try { ME = await api("/api/admin/me"); } catch { return; }
+  const tabs = [["dashboard", "Dashboard"], ["insights", "Insights"], ["orders", "Orders"], ["reviews", "Reviews"], ["draws", "Prize Draw"], ["spinwin", "Spin & Win"], ["messages", "Messages"], ["products", "Products"], ["import", "Import from CJ"], ["live", "Live & Video"], ["promos", "Promotions"], ["discounts", "Vouchers"], ["subscribers", "Subscribers"], ["tiles", "Homepage tiles"], ["setup", "Setup"]].filter(([k]) => can(k)).concat(ME.owner ? [["team", "Team"]] : [["me", "My performance"]]);
+  if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
   root.innerHTML = `<div class="adm"><nav class="side"><div class="logo">Leeys<span>Premium</span></div>
-    ${[["dashboard", "Dashboard"], ["insights", "Insights"], ["orders", "Orders"], ["reviews", "Reviews"], ["draws", "Prize Draw"], ["spinwin", "Spin & Win"], ["messages", "Messages"], ["products", "Products"], ["import", "Import from CJ"], ["live", "Live & Video"], ["promos", "Promotions"], ["discounts", "Vouchers"], ["subscribers", "Subscribers"], ["tiles", "Homepage tiles"], ["setup", "Setup"]]
-      .map(([k, t]) => `<a href="#${k}" data-tab="${k}">${t}<span id="badge-${k}"></span></a>`).join("")}
+    ${ME.owner ? "" : `<div class="muted" style="padding:0 12px 12px;font-size:13px">👤 ${esc(ME.name)} · employee</div>`}
+    ${tabs.map(([k, t]) => `<a href="#${k}" data-tab="${k}">${t}<span id="badge-${k}"></span></a>`).join("")}
     <div class="bottom"><a href="/" target="_blank">View store ↗</a><a href="#" id="logout">Sign out</a></div></nav><main class="main" id="main"></main></div>`;
   $("#logout").onclick = async (e) => { e.preventDefault(); await fetch("/api/admin/logout"); login(); };
   try { collections = await api("/api/admin/collections"); } catch { return; }
-  refreshChatBadge();
+  if (can("messages")) refreshChatBadge();
   catRules = await api("/api/admin/cat-rules").catch(() => []);
   show(tab);
 }
@@ -45,7 +51,9 @@ window.addEventListener("hashchange", () => { const t = location.hash.slice(1); 
 function show(t) {
   tab = t;
   document.querySelectorAll("[data-tab]").forEach((a) => a.classList.toggle("on", a.dataset.tab === t));
-  ({ dashboard, insights, orders, reviews, draws, spinwin, messages, products, import: importCj, live: liveAdmin, promos, discounts, subscribers, setup, tiles: homeTiles }[t] || dashboard)().catch((e) => toast(e.message));
+  const fn = { dashboard, insights, orders, reviews, draws, spinwin, messages, products, import: importCj, live: liveAdmin, promos, discounts, subscribers, setup, tiles: homeTiles, team, me: myPerformance }[t];
+  const ok = fn && (t === "team" ? ME.owner : t === "me" ? !ME.owner : can(t));
+  (ok ? fn : ME.owner ? dashboard : myPerformance)().catch((e) => toast(e.message));
 }
 const main = () => $("#main");
 
@@ -1181,4 +1189,52 @@ async function setup() {
   $("#cf").onsubmit = async (e) => { e.preventDefault(); try { await api("/api/admin/collections", "POST", { name: e.target.name.value, blurb: e.target.blurb.value }); collections = await api("/api/admin/collections"); toast("Collection added"); setup(); } catch (er) { toast(er.message); } };
 }
 
-api("/api/admin/stats").then(() => shell()).catch(() => login());
+api("/api/admin/me").then(() => shell()).catch(() => login());
+
+/* ---------- Team (owner): employees, the tabs they can open, and their performance ---------- */
+const PERF_HEAD = "<th>Visitors</th><th>Checkouts</th><th>Orders</th><th>Sales</th><th>Profit</th><th>Admin actions</th>";
+const perfCells = (p) => `<td>${p.visits}</td><td>${p.checkouts}</td><td><b>${p.orders}</b></td><td><b>${money(p.revenue)}</b></td><td>${money(p.profit)}</td><td>${p.actions}</td>`;
+const refLink = (code) => location.origin + "/?emp=" + encodeURIComponent(code);
+const PERF_NOTE = `<p class="muted" style="font-size:13px">Visitors, checkouts and orders come from shoppers who arrived through the employee's referral link (credited for 30 days). Orders count once paid; cancelled/refunded are left out.</p>`;
+let teamDays = 30;
+const daysBtns = (cur, fn) => `<div class="flex">${[7, 30, 90, 365].map((n) => `<button class="btn sm ${n === cur ? "" : "ghost"}" data-days="${n}">${n === 365 ? "1 year" : n + " days"}</button>`).join("")}</div>`;
+async function team() {
+  const d = await api("/api/admin/staff?days=" + teamDays);
+  const boxes = (sel) => Object.entries(d.perms).map(([k, t]) => `<label class="flex" style="display:inline-flex;gap:6px;margin:0 14px 6px 0;font-size:13px"><input type="checkbox" class="pm" value="${k}" ${sel.includes(k) ? "checked" : ""}> ${esc(t)}</label>`).join("");
+  main().innerHTML = `<div class="row-between" style="margin-bottom:20px"><h1 style="margin:0">Team</h1>${daysBtns(teamDays)}</div>
+    <div class="panel" id="addEmp"><b>Add an employee</b><p class="muted" style="margin:6px 0 12px">They sign in at <b>${esc(location.origin)}/admin</b> with their email and the starting password you set (they can change it). They only see the tabs you tick.</p>
+      <div class="form-grid"><label>Email<input class="inp" id="eEmail" type="email"></label><label>Name<input class="inp" id="eName"></label><label class="full">Starting password (8+ characters)<input class="inp" id="ePw" type="text" autocomplete="off"></label></div>
+      <div style="margin:14px 0">${boxes([])}</div><button class="btn" id="eAdd">Add employee</button></div>
+    <div class="panel"><b>Employees & performance · last ${d.days} days</b>${d.staff.length ? `<div class="tbl-wrap"><table><tr><th>Employee</th><th>Tabs</th>${PERF_HEAD}<th></th></tr>
+      ${d.staff.map((s, i) => `<tr data-i="${i}" style="${s.active ? "" : "opacity:.5"}"><td><b>${esc(s.name)}</b><div class="muted" style="font-size:12px">${esc(s.email)}${s.active ? "" : " · paused"}</div>
+        <div style="font-size:12px"><a href="#" class="cp" data-l="${esc(refLink(s.code))}">🔗 Copy referral link</a></div><div class="muted" style="font-size:12px">Last seen: ${s.last_seen ? date(s.last_seen) : "never"}</div></td>
+        <td style="min-width:260px">${boxes(s.perms)}<div class="flex"><button class="btn sm sv">Save tabs</button><button class="btn sm ghost pw">Reset password</button></div></td>${perfCells(s.perf)}
+        <td><div style="display:grid;gap:6px"><button class="btn sm ghost tg">${s.active ? "Pause" : "Re-activate"}</button><button class="btn sm danger rm">Remove</button></div></td></tr>`).join("")}</table></div>${PERF_NOTE}` : `<p class="muted">No employees yet.</p>`}</div>
+    <div class="panel"><b>Recent employee activity</b>${d.log.length ? `<table>${d.log.map((l) => `<tr><td class="muted" style="white-space:nowrap">${date(l.at)}</td><td>${esc(l.email)}</td><td>${esc(l.action)}</td></tr>`).join("")}</table>` : `<p class="muted">Nothing yet.</p>`}</div>`;
+  main().querySelectorAll("[data-days]").forEach((b) => (b.onclick = () => { teamDays = +b.dataset.days; team(); }));
+  const pick = (el) => [...el.querySelectorAll(".pm:checked")].map((x) => x.value);
+  $("#eAdd").onclick = async () => { try { await api("/api/admin/staff", "POST", { email: $("#eEmail").value, name: $("#eName").value, password: $("#ePw").value, perms: pick($("#addEmp")) }); toast("Employee added — send them the sign-in page and password"); team(); } catch (er) { toast(er.message); } };
+  main().querySelectorAll("tr[data-i]").forEach((tr) => {
+    const s = d.staff[+tr.dataset.i], save = async (extra, msg) => { try { await api("/api/admin/staff", "POST", { email: s.email, name: s.name, perms: pick(tr), active: !!s.active, ...extra }); toast(msg); team(); } catch (er) { toast(er.message); } };
+    $(".sv", tr).onclick = () => save({}, "Saved");
+    $(".tg", tr).onclick = () => save({ active: !s.active }, s.active ? "Paused — they can't sign in" : "Re-activated");
+    $(".pw", tr).onclick = () => { const pw = prompt("New password for " + s.email + " (8+ characters)"); if (pw) save({ password: pw }, "Password changed — they'll need to sign in again"); };
+    $(".rm", tr).onclick = () => { if (confirm("Remove " + s.email + "? Their past orders stay credited in the order list.")) save({ action: "remove" }, "Removed"); };
+    $(".cp", tr).onclick = (e) => { e.preventDefault(); const l = e.target.dataset.l; navigator.clipboard?.writeText(l).then(() => toast("Referral link copied"), () => prompt("Referral link", l)); };
+  });
+}
+
+/* ---------- My performance (employees) ---------- */
+let myDays = 30;
+async function myPerformance() {
+  const d = await api("/api/admin/me?days=" + myDays), p = d.perf;
+  const kpi = (l, v, s = "") => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+  main().innerHTML = `<div class="row-between" style="margin-bottom:20px"><h1 style="margin:0">My performance</h1>${daysBtns(myDays)}</div>
+    <div class="panel"><b>Your referral link</b><p class="muted" style="margin:6px 0 10px">Share it in your posts and messages. Shoppers who arrive through it are credited to you for 30 days.</p><input class="inp" readonly value="${esc(refLink(d.code))}" onclick="this.select()"></div>
+    <div class="kpis">${kpi("Sales", money(p.revenue), p.orders + " paid orders")}${kpi("Profit", money(p.profit), "after product cost")}${kpi("Visitors you brought", p.visits, p.checkouts + " reached checkout")}${kpi("Admin actions", p.actions, "last " + d.days + " days")}</div>${PERF_NOTE}
+    <div class="panel"><b>Your orders</b>${d.orders.length ? `<table><tr><th>Order</th><th>Date</th><th>Total</th><th>Status</th></tr>${d.orders.map((o) => `<tr><td><b>${esc(o.id)}</b></td><td>${date(o.created_at)}</td><td>${money(o.total)}</td><td>${st(o.status)}</td></tr>`).join("")}</table>` : `<p class="muted">No orders through your link yet.</p>`}</div>
+    <div class="panel"><b>Your recent actions</b>${d.log.length ? `<table>${d.log.map((l) => `<tr><td class="muted" style="white-space:nowrap">${date(l.at)}</td><td>${esc(l.action)}</td></tr>`).join("")}</table>` : `<p class="muted">Nothing yet.</p>`}</div>
+    <div class="panel"><b>Change your password</b><div class="form-grid" style="margin-top:10px"><label>Current password<input class="inp" type="password" id="pwC"></label><label>New password (8+)<input class="inp" type="password" id="pwN"></label></div><button class="btn sm" id="pwGo" style="margin-top:12px">Change password</button></div>`;
+  main().querySelectorAll("[data-days]").forEach((b) => (b.onclick = () => { myDays = +b.dataset.days; myPerformance(); }));
+  $("#pwGo").onclick = async () => { try { await api("/api/admin/me/password", "POST", { current: $("#pwC").value, password: $("#pwN").value }); toast("Password changed — please sign in again"); login(); } catch (er) { toast(er.message); } };
+}
