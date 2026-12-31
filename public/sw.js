@@ -2,7 +2,7 @@
 // Pages: network first (always fresh), falls back to the cached shell when offline.
 // Static files: served from cache, refreshed in the background.
 // API, checkout, admin and payments: never cached.
-const VERSION = "lp-v27";
+const VERSION = "lp-v28";
 const SHELL = ["/", "/styles.css", "/app.js", "/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png", "/offline.html"];
 
 self.addEventListener("install", (e) => {
@@ -15,7 +15,7 @@ self.addEventListener("fetch", (e) => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== "GET") return;
   const sameOrigin = url.origin === location.origin;
-  if (sameOrigin && (url.pathname.startsWith("/api/") || url.pathname.startsWith("/admin"))) return;
+  if (sameOrigin && (url.pathname.startsWith("/api/") || url.pathname.startsWith("/admin") || url.pathname.startsWith("/affiliate"))) return;
   if (req.mode === "navigate") {
     e.respondWith(fetch(req).then((res) => {
       const copy = res.clone(); caches.open(VERSION).then((c) => c.put("/", copy));

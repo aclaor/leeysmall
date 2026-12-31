@@ -4,6 +4,7 @@ import { activeGifts, giftLines, publicGifts } from "./gifts.js";
 import { activePromos, priced, schedules, windowEnd, scheduleText } from "./promos.js";
 import { mediaReady, startUpload, uploadPart, completeUpload, deleteObject, serveMedia, embedUrl } from "./media.js";
 import { renderPage, sitemap, robots, merchantFeed, llmsTxt, indexNowKey, pingIndexNow, allSitePaths, siteUrl } from "./seo.js";
+import { affPublic, affAdmin, affOnPaid, affCode } from "./affiliate.js";
 import { PERMS, permFor, checkPw, staffCookie, staffFromCookie, logAction, staffApi, cleanCode } from "./staff.js";
 import { ensureSchema, toPublic, toAdmin, orderOut, parse, getSetting, setSetting } from "./db.js";
 import { createPaypalOrder, capturePaypalOrder } from "./paypal.js";
@@ -200,7 +201,7 @@ async function ensureCartOfferVoucher(env, o) {
   await env.DB.prepare(`INSERT INTO discounts (code, percent, type, active, show, label, scope) VALUES (?,?, 'percent', ?, 0, ?, 'all')
     ON CONFLICT(code) DO UPDATE SET percent=excluded.percent, active=excluded.active, label=excluded.label`).bind(o.code, o.percent, o.on ? 1 : 0, `${o.percent}% off your order`).run();
 }
-const TRACK_KINDS = new Set(["visit", "product", "category", "search", "cart", "checkout", "buy", "ptime", "vtime", "country", "city", "emp_visit", "emp_checkout"]);
+const TRACK_KINDS = new Set(["visit", "product", "category", "search", "cart", "checkout", "buy", "ptime", "vtime", "country", "city", "emp_visit", "emp_checkout", "aff_click"]);
 // Everything that happens once an order is paid (PayPal or crypto)
 async function afterPaid(env, ctx, o) {
   for (const c of [o.discount_code, o.ship_code].filter(Boolean)) await env.DB.prepare("UPDATE discounts SET uses=uses+1 WHERE code=?").bind(c).run();
@@ -209,6 +210,7 @@ async function afterPaid(env, ctx, o) {
   ctx.waitUntil(fulfil(env, o.id).catch(() => {}));
   try { await orderEntries(env, o); } catch (e) { console.error("order entries", e); }
   try { if (o.pay_method !== "spin") await grantSpins(env, o); } catch (e) { console.error("spins", e); }
+  try { await affOnPaid(env, o); } catch (e) { console.error("affiliate", e); }
 }
 const REVIEWABLE = new Set(["paid", "processing", "action_needed", "shipped", "delivered"]);
 async function refreshRating(env, pid) {
@@ -465,9 +467,9 @@ async function handleRoutes(req, env, ctx) {
     const order = { id, items: o.lines, total: o.total, shipping: o.shipping, discount: o.discount, shipDiscount: o.shipDiscount };
     let paypalId;
     try { paypalId = await createPaypalOrder(env, order); } catch (e) { return bad(e.message, 502); }
-    await env.DB.prepare(`INSERT INTO orders (id,email,name,phone,address,country,items,subtotal,discount,discount_code,shipping,total,cost_total,paypal_order_id,status,marketing,ship_code,ship_discount,device,emp)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?)`).bind(id, email, name, str(a.phone, 30), JSON.stringify(address), o.country, JSON.stringify(o.lines),
-      o.subtotal, o.discount, o.code, o.shipping, o.total, o.cost_total, paypalId, b.marketing ? 1 : 0, o.shipCode, o.shipDiscount || 0, /^[\w-]{16,64}$/.test(str(b.device, 64)) ? str(b.device, 64) : null, cleanCode(b.emp)).run();
+    await env.DB.prepare(`INSERT INTO orders (id,email,name,phone,address,country,items,subtotal,discount,discount_code,shipping,total,cost_total,paypal_order_id,status,marketing,ship_code,ship_discount,device,emp,aff)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?)`).bind(id, email, name, str(a.phone, 30), JSON.stringify(address), o.country, JSON.stringify(o.lines),
+      o.subtotal, o.discount, o.code, o.shipping, o.total, o.cost_total, paypalId, b.marketing ? 1 : 0, o.shipCode, o.shipDiscount || 0, /^[\w-]{16,64}$/.test(str(b.device, 64)) ? str(b.device, 64) : null, cleanCode(b.emp), affCode(b.aff)).run();
     return json({ orderId: id, paypalOrderId: paypalId });
   }
 
@@ -498,9 +500,9 @@ async function handleRoutes(req, env, ctx) {
     address.countryName = COUNTRY_NAMES[o.country] || o.country;
     const id = newOrderId();
     let inv; try { inv = await createCryptoInvoice(env, { orderId: id, amount: o.total, description: "LeeysPremium order " + id, base: siteUrl(env, req) }); } catch (e) { return bad(e.message, 502); }
-    await env.DB.prepare(`INSERT INTO orders (id,email,name,phone,address,country,items,subtotal,discount,discount_code,shipping,total,cost_total,status,marketing,ship_code,ship_discount,pay_method,crypto_invoice,device,emp)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,'crypto',?,?,?)`).bind(id, email, name, str(a.phone, 30), JSON.stringify(address), o.country, JSON.stringify(o.lines),
-      o.subtotal, o.discount, o.code, o.shipping, o.total, o.cost_total, b.marketing ? 1 : 0, o.shipCode, o.shipDiscount || 0, inv.id, /^[\w-]{16,64}$/.test(str(b.device, 64)) ? str(b.device, 64) : null, cleanCode(b.emp)).run();
+    await env.DB.prepare(`INSERT INTO orders (id,email,name,phone,address,country,items,subtotal,discount,discount_code,shipping,total,cost_total,status,marketing,ship_code,ship_discount,pay_method,crypto_invoice,device,emp,aff)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,'crypto',?,?,?,?)`).bind(id, email, name, str(a.phone, 30), JSON.stringify(address), o.country, JSON.stringify(o.lines),
+      o.subtotal, o.discount, o.code, o.shipping, o.total, o.cost_total, b.marketing ? 1 : 0, o.shipCode, o.shipDiscount || 0, inv.id, /^[\w-]{16,64}$/.test(str(b.device, 64)) ? str(b.device, 64) : null, cleanCode(b.emp), affCode(b.aff)).run();
     return json({ orderId: id, url: inv.url });
   }
   // NOWPayments tells us when a crypto payment changes status (signed with your IPN secret)
@@ -557,6 +559,7 @@ async function handleRoutes(req, env, ctx) {
   }
 
   /* ---------- admin ---------- */
+  if (path.startsWith("/api/aff/")) return affPublic(req, env, path, m, { json, bad, body, hmac });
   if (path === "/api/admin/login" && m === "POST") {
     if (!env.ADMIN_PASSWORD) return bad("Set the ADMIN_PASSWORD secret in Cloudflare first", 503);
     const b = await body(req), pw = str(b.password, 200), email = str(b.email, 200).trim().toLowerCase();
@@ -580,7 +583,7 @@ async function handleRoutes(req, env, ctx) {
     if (!me) return bad("Not signed in", 401);
     const need = permFor(path, m);
     if (!me.owner && (need === "owner" || (need !== "*" && !me.perms.includes(need)))) return bad("Your account doesn't have access to this. Ask the owner.", 403);
-    const res = (await staffApi(req, env, me, path, m, url, json, bad, body)) || (await admin(req, env, ctx, path, m, url));
+    const res = (path === "/api/admin/affiliates" ? await affAdmin(req, env, m, { json, bad, body }) : null) || (await staffApi(req, env, me, path, m, url, json, bad, body)) || (await admin(req, env, ctx, path, m, url));
     if (m !== "GET" && res.status < 400) { ctx.waitUntil(bustCache(env)); ctx.waitUntil(logAction(env, me, m, path)); }
     return res;
   }

@@ -35,7 +35,7 @@ let ME = null;
 const can = (k) => ME && (ME.owner || ME.perms.includes(k));
 async function shell() {
   try { ME = await api("/api/admin/me"); } catch { return; }
-  const tabs = [["dashboard", "Dashboard"], ["insights", "Insights"], ["orders", "Orders"], ["reviews", "Reviews"], ["draws", "Prize Draw"], ["spinwin", "Spin & Win"], ["messages", "Messages"], ["products", "Products"], ["import", "Import from CJ"], ["live", "Live & Video"], ["promos", "Promotions"], ["discounts", "Vouchers"], ["subscribers", "Subscribers"], ["tiles", "Homepage tiles"], ["setup", "Setup"]].filter(([k]) => can(k)).concat(ME.owner ? [["team", "Team"]] : [["me", "My performance"]]);
+  const tabs = [["dashboard", "Dashboard"], ["insights", "Insights"], ["orders", "Orders"], ["reviews", "Reviews"], ["draws", "Prize Draw"], ["spinwin", "Spin & Win"], ["messages", "Messages"], ["products", "Products"], ["import", "Import from CJ"], ["live", "Live & Video"], ["promos", "Promotions"], ["discounts", "Vouchers"], ["subscribers", "Subscribers"], ["tiles", "Homepage tiles"], ["setup", "Setup"], ["affiliates", "Affiliates"]].filter(([k]) => can(k)).concat(ME.owner ? [["team", "Team"]] : [["me", "My performance"]]);
   if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
   root.innerHTML = `<div class="adm"><nav class="side"><div class="logo">Leeys<span>Premium</span></div>
     ${ME.owner ? "" : `<div class="muted" style="padding:0 12px 12px;font-size:13px">👤 ${esc(ME.name)} · employee</div>`}
@@ -51,7 +51,7 @@ window.addEventListener("hashchange", () => { const t = location.hash.slice(1); 
 function show(t) {
   tab = t;
   document.querySelectorAll("[data-tab]").forEach((a) => a.classList.toggle("on", a.dataset.tab === t));
-  const fn = { dashboard, insights, orders, reviews, draws, spinwin, messages, products, import: importCj, live: liveAdmin, promos, discounts, subscribers, setup, tiles: homeTiles, team, me: myPerformance }[t];
+  const fn = { dashboard, insights, orders, reviews, draws, spinwin, messages, products, import: importCj, live: liveAdmin, promos, discounts, subscribers, setup, tiles: homeTiles, team, me: myPerformance, affiliates: affiliatesAdmin }[t];
   const ok = fn && (t === "team" ? ME.owner : t === "me" ? !ME.owner : can(t));
   (ok ? fn : ME.owner ? dashboard : myPerformance)().catch((e) => toast(e.message));
 }
@@ -1237,4 +1237,39 @@ async function myPerformance() {
     <div class="panel"><b>Change your password</b><div class="form-grid" style="margin-top:10px"><label>Current password<input class="inp" type="password" id="pwC"></label><label>New password (8+)<input class="inp" type="password" id="pwN"></label></div><button class="btn sm" id="pwGo" style="margin-top:12px">Change password</button></div>`;
   main().querySelectorAll("[data-days]").forEach((b) => (b.onclick = () => { myDays = +b.dataset.days; myPerformance(); }));
   $("#pwGo").onclick = async () => { try { await api("/api/admin/me/password", "POST", { current: $("#pwC").value, password: $("#pwN").value }); toast("Password changed — please sign in again"); login(); } catch (er) { toast(er.message); } };
+}
+
+/* ---------- Affiliates: program settings, affiliates, commissions and payouts ---------- */
+async function affiliatesAdmin() {
+  const d = await api("/api/admin/affiliates"), s = d.settings, tot = { pending: 0, approved: 0, paid: 0, revenue: 0 };
+  d.affiliates.forEach((a) => ["pending", "approved", "paid", "revenue"].forEach((k) => (tot[k] += a.stats[k])));
+  const kpi = (l, v, x = "") => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${x}</div></div>`;
+  const pill = (t) => `<span class="pill-st ${t}" style="font-size:12px;padding:2px 8px;border-radius:8px;background:${t === "approved" || t === "paid" ? "rgba(80,220,150,.15)" : t === "pending" ? "rgba(245,196,81,.15)" : "rgba(255,255,255,.08)"}">${esc(t)}</span>`;
+  main().innerHTML = `<h1>Affiliates</h1>
+    <div class="kpis">${kpi("Affiliates", d.affiliates.filter((a) => a.status === "approved").length, d.affiliates.filter((a) => a.status === "pending").length + " waiting for approval")}${kpi("Sales from affiliates", money(tot.revenue))}${kpi("To review / to pay", money(tot.pending) + " / " + money(tot.approved))}${kpi("Paid out", money(tot.paid))}</div>
+    <div class="panel"><b>Program settings</b><div class="form-grid" style="margin-top:12px">
+      <label>Commission %<input class="inp" id="aRate" type="number" min="0" max="90" step="0.5" value="${s.rate}"></label>
+      <label>Commission is a % of<select class="inp" id="aBasis"><option value="sale"${s.basis === "sale" ? " selected" : ""}>the order total (without shipping)</option><option value="profit"${s.basis === "profit" ? " selected" : ""}>your profit (total − product cost − shipping)</option></select></label>
+      <label>Minimum payout ($)<input class="inp" id="aMin" type="number" min="0" value="${s.min_payout}"></label></div>
+      <label class="flex" style="margin-top:12px;gap:8px"><input type="checkbox" id="aOn" ${s.enabled ? "checked" : ""}> Program open (new sign-ups and new commissions)</label>
+      <label class="flex" style="margin-top:6px;gap:8px"><input type="checkbox" id="aAuto" ${s.auto_approve ? "checked" : ""}> Approve new affiliates automatically</label>
+      <div class="flex" style="margin-top:14px"><button class="btn" id="aSave">Save settings</button><span class="muted" style="font-size:13px">Sign-up page: <a href="/affiliate" target="_blank">${esc(location.origin)}/affiliate</a></span></div></div>
+    <div class="panel"><b>Affiliates</b>${d.affiliates.length ? `<div class="tbl-wrap"><table><tr><th>Affiliate</th><th>Status</th><th>Rate %</th><th>Clicks</th><th>Orders</th><th>To review</th><th>To pay</th><th>Paid</th><th></th></tr>
+      ${d.affiliates.map((a, i) => `<tr data-i="${i}"><td><b>${esc(a.name)}</b><div class="muted" style="font-size:12px">${esc(a.email)} · code <b>${esc(a.code)}</b></div><div class="muted" style="font-size:12px">Pays to: ${esc(a.payout || "—")}</div>${a.promo ? `<div class="muted" style="font-size:12px">Promotes on: ${esc(a.promo)}</div>` : ""}</td>
+        <td>${pill(a.status)}</td><td><input class="inp rt" style="width:80px" type="number" min="0" max="90" step="0.5" placeholder="${s.rate}" value="${a.rate == null ? "" : a.rate}"></td>
+        <td>${a.stats.clicks}</td><td>${a.stats.orders}<div class="muted" style="font-size:12px">${money(a.stats.revenue)}</div></td><td>${money(a.stats.pending)}</td><td><b>${money(a.stats.approved)}</b></td><td>${money(a.stats.paid)}</td>
+        <td><div style="display:grid;gap:6px">${a.status !== "approved" ? `<button class="btn sm st" data-s="approved">Approve</button>` : `<button class="btn sm ghost st" data-s="paused">Pause</button>`}${a.status === "pending" ? `<button class="btn sm ghost st" data-s="rejected">Reject</button>` : ""}<button class="btn sm ghost sr">Save rate</button>${a.stats.approved > 0 ? `<button class="btn sm pa">Mark ${money(a.stats.approved)} paid</button>` : ""}</div></td></tr>`).join("")}</table></div>
+      <p class="muted" style="font-size:13px">Leave Rate empty to use the program commission. Pay affiliates yourself (PayPal, bank…), then press “Mark paid”.</p>` : `<p class="muted">No affiliates yet. Share ${esc(location.origin)}/affiliate to recruit them.</p>`}</div>
+    <div class="panel"><b>Commissions</b><p class="muted" style="font-size:13px">Each comes from a paid order. Approve it once the order can no longer be refunded; reject it if the order was cancelled or refunded.</p>${d.commissions.length ? `<div class="tbl-wrap"><table><tr><th>Date</th><th>Affiliate</th><th>Order</th><th>Counted on</th><th>Commission</th><th>Status</th><th></th></tr>
+      ${d.commissions.map((c) => `<tr data-c="${c.id}"><td class="muted" style="white-space:nowrap">${date(c.created_at)}</td><td>${esc(c.name || c.code)}</td><td><b>${esc(c.order_id)}</b><div class="muted" style="font-size:12px">${esc(c.customer)} · ${money(c.amount)}</div></td><td>${money(c.base)}</td><td><b>${money(c.commission)}</b><div class="muted" style="font-size:12px">${c.rate}%</div></td><td>${pill(c.status)}</td>
+        <td><div class="flex">${c.status === "pending" ? `<button class="btn sm cs" data-s="approved">Approve</button><button class="btn sm ghost cs" data-s="rejected">Reject</button>` : c.status === "approved" ? `<button class="btn sm cs" data-s="paid">Mark paid</button><button class="btn sm ghost cs" data-s="rejected">Reject</button>` : c.status === "rejected" ? `<button class="btn sm ghost cs" data-s="pending">Undo</button>` : ""}</div></td></tr>`).join("")}</table></div>` : `<p class="muted">No commissions yet.</p>`}</div>`;
+  const go = async (b, msg) => { try { await api("/api/admin/affiliates", "POST", b); toast(msg); affiliatesAdmin(); } catch (e) { toast(e.message); } };
+  $("#aSave").onclick = () => go({ action: "settings", rate: $("#aRate").value, basis: $("#aBasis").value, min_payout: $("#aMin").value, enabled: $("#aOn").checked, auto_approve: $("#aAuto").checked }, "Settings saved");
+  main().querySelectorAll("tr[data-i]").forEach((tr) => {
+    const a = d.affiliates[+tr.dataset.i];
+    tr.querySelectorAll(".st").forEach((b) => (b.onclick = () => go({ action: "affiliate", id: a.id, status: b.dataset.s }, "Saved")));
+    $(".sr", tr).onclick = () => go({ action: "affiliate", id: a.id, rate: $(".rt", tr).value }, "Rate saved");
+    const pa = $(".pa", tr); if (pa) pa.onclick = () => { if (confirm(`Did you already send ${money(a.stats.approved)} to ${a.payout || a.email}? This marks it as paid.`)) go({ action: "payall", id: a.id }, "Marked paid"); };
+  });
+  main().querySelectorAll("tr[data-c] .cs").forEach((b) => (b.onclick = () => go({ action: "commission", id: +b.closest("tr").dataset.c, status: b.dataset.s }, "Saved")));
 }

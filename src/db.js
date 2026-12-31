@@ -76,7 +76,7 @@ export function ensureSchema(env) {
     if (!(await env.DB.prepare("SELECT 1 FROM settings WHERE key='migr_reviews_v1'").first())) await env.DB.batch([
       env.DB.prepare("UPDATE products SET rating=0, reviews=0 WHERE id NOT IN (SELECT product_id FROM reviews WHERE status='published')"),
       env.DB.prepare("INSERT OR IGNORE INTO settings (key,value) VALUES ('migr_reviews_v1', datetime('now'))")]);
-    for (const sql of ["ALTER TABLE orders ADD COLUMN emp TEXT", "ALTER TABLE collections ADD COLUMN cover TEXT", "ALTER TABLE products ADD COLUMN sold INTEGER DEFAULT 0",
+    for (const sql of ["ALTER TABLE orders ADD COLUMN emp TEXT", "ALTER TABLE orders ADD COLUMN aff TEXT", "ALTER TABLE collections ADD COLUMN cover TEXT", "ALTER TABLE products ADD COLUMN sold INTEGER DEFAULT 0",
       "ALTER TABLE discounts ADD COLUMN min_spend REAL DEFAULT 0", "ALTER TABLE discounts ADD COLUMN show INTEGER DEFAULT 0",
       "ALTER TABLE promos ADD COLUMN recur INTEGER DEFAULT 0", "ALTER TABLE products ADD COLUMN video TEXT",
       "ALTER TABLE discounts ADD COLUMN type TEXT DEFAULT 'percent'", "ALTER TABLE discounts ADD COLUMN amount REAL DEFAULT 0", "ALTER TABLE discounts ADD COLUMN max_off REAL DEFAULT 0",

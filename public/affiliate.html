@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#04060d">
+  <title>Affiliate program — LeeysPremium</title>
+  <meta name="description" content="Join the LeeysPremium affiliate program and earn a commission on every order from shoppers you refer.">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <style>
+    body { min-height: 100vh; }
+    .aw { max-width: 920px; margin: 0 auto; padding: 28px 18px 60px; }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; }
+    .top a.logo { font-weight: 800; font-size: 20px; color: #fff; text-decoration: none; }
+    .card { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); border-radius: 18px; padding: 22px; margin-bottom: 16px; }
+    .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } @media (max-width: 720px) { .g2 { grid-template-columns: 1fr; } }
+    .k { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .k div { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); border-radius: 14px; padding: 14px; }
+    .k span { font-size: 12px; opacity: .7; } .k b { display: block; font-size: 22px; color: #fff; margin: 2px 0; } .k small { font-size: 11px; opacity: .6; }
+    input.f { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.15); background: rgba(0,0,0,.25); color: #fff; margin: 6px 0; font: inherit; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; } td, th { text-align: left; padding: 8px 6px; border-bottom: 1px solid rgba(255,255,255,.08); }
+    .err { color: #ff8aa3; font-size: 14px; } .muted { opacity: .7; } h1 { color: #fff; margin: 0 0 14px; }
+    .tag { font-size: 12px; padding: 2px 8px; border-radius: 8px; background: rgba(245,196,81,.15); } .tag.ok { background: rgba(80,220,150,.15); }
+  </style>
+</head>
+<body>
+<div class="aw">
+  <div class="top"><a class="logo" href="/">LeeysPremium · Affiliates</a><span id="who" class="muted"></span></div>
+  <div id="app"><p class="muted">Loading…</p></div>
+</div>
+<script>
+const $ = (s) => document.querySelector(s), A = $("#app");
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const money = (n) => "$" + Number(n || 0).toFixed(2);
+async function api(p, body) {
+  const r = await fetch("/api/aff/" + p, { method: body ? "POST" : "GET", headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
+  const d = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(d.error || "Error " + r.status); e.status = r.status; throw e; } return d;
+}
+const basisText = (b) => b === "profit" ? "of our profit on each order" : "of every order (before shipping)";
+function how(s) {
+  return `<div class="g2"><div class="card"><b>💸 Earn ${s.rate}% ${basisText(s.basis)}</b><p class="muted">Share your personal link. When a shopper buys through it within 30 days, you earn ${s.rate}% ${basisText(s.basis)}. Payouts start from ${money(s.min_payout)}.</p></div>
+    <div class="card"><b>How it works</b><ol class="muted" style="margin:6px 0 0;padding-left:18px"><li>Create your free affiliate account.</li><li>Once approved, share your link anywhere.</li><li>Track clicks, orders and earnings here.</li><li>We pay approved earnings to your PayPal or other method.</li></ol></div></div>`;
+}
+async function loggedOut(msg) {
+  $("#who").innerHTML = "";
+  const s = await api("settings").catch(() => null);
+  A.innerHTML = `<h1>Become a LeeysPremium affiliate</h1>${s ? (s.enabled ? how(s) : `<div class="card">The affiliate program is closed right now.</div>`) : ""}
+    <div class="g2"><div class="card"><b>Create an affiliate account</b>
+      <input class="f" id="nm" placeholder="Your name or brand"><input class="f" id="em" type="email" placeholder="Email"><input class="f" id="pw" type="password" placeholder="Password (8+ characters)">
+      <input class="f" id="py" placeholder="How should we pay you? e.g. PayPal: you@email.com"><input class="f" id="pr" placeholder="Where will you promote us? (TikTok, YouTube, blog…)">
+      <input class="f" id="cd" placeholder="Preferred link code (optional)"><button class="btn" id="su">Apply now</button> <span class="err" id="se">${esc(msg || "")}</span>
+      <p class="muted" style="font-size:12px">You can't earn on your own orders. Spam, fake orders and misleading ads cancel your earnings.</p></div>
+    <div class="card"><b>Already an affiliate? Sign in</b><input class="f" id="lem" type="email" placeholder="Email"><input class="f" id="lpw" type="password" placeholder="Password"><button class="btn" id="li">Sign in</button> <span class="err" id="le"></span></div></div>`;
+  $("#su").onclick = async () => { try { await api("signup", { name: $("#nm").value, email: $("#em").value, password: $("#pw").value, payout: $("#py").value, promo: $("#pr").value, code: $("#cd").value }); render(); } catch (e) { $("#se").textContent = e.message; } };
+  $("#li").onclick = async () => { try { await api("login", { email: $("#lem").value, password: $("#lpw").value }); render(); } catch (e) { $("#le").textContent = e.message; } };
+}
+async function render() {
+  let d; try { d = await api("me"); } catch (e) { return e.status === 401 ? loggedOut() : (A.innerHTML = `<p class="err">${esc(e.message)}</p>`); }
+  const a = d.affiliate, x = d.stats, s = d.settings, link = location.origin + "/?aff=" + a.code;
+  const k = (l, v, m = "") => `<div><span>${l}</span><b>${v}</b><small>${m}</small></div>`;
+  $("#who").innerHTML = `${esc(a.email)} · <a href="#" id="lo">Sign out</a>`;
+  $("#lo").onclick = async (e) => { e.preventDefault(); await api("logout", {}); loggedOut(); };
+  A.innerHTML = `<h1>Your affiliate dashboard</h1>
+    ${a.status === "pending" ? `<div class="card"><span class="tag">Waiting for approval</span> We're reviewing your application. Your link starts earning once you're approved.</div>` : a.status === "approved" ? "" : `<div class="card"><span class="tag">${esc(a.status)}</span> Your affiliate account is not active. Contact us if you think this is a mistake.</div>`}
+    <div class="card"><b>Your link</b> <span class="muted" style="font-size:13px">· you earn ${a.rate}% ${basisText(s.basis)}</span><input class="f" readonly value="${esc(link)}" onclick="this.select()"><button class="btn sm" id="cp">Copy link</button>
+      <p class="muted" style="font-size:13px;margin-top:8px">Tip: add <b>?aff=${esc(a.code)}</b> to any product link too, e.g. ${esc(location.origin)}/products/…<b>?aff=${esc(a.code)}</b></p></div>
+    <div class="k">${k("Clicks", x.clicks)}${k("Orders", x.orders, money(x.revenue))}${k("Under review", money(x.pending))}${k("Approved", money(x.approved), x.approved >= s.min_payout ? "ready for payout" : "payout from " + money(s.min_payout))}${k("Paid to you", money(x.paid))}</div>
+    <div class="card"><b>Your earnings</b>${d.commissions.length ? `<table><tr><th>Date</th><th>Order</th><th>You earn</th><th>Status</th></tr>${d.commissions.map((c) => `<tr><td class="muted">${esc(c.created_at)}</td><td>${esc(c.order_id)}</td><td><b>${money(c.commission)}</b></td><td><span class="tag ${c.status === "paid" || c.status === "approved" ? "ok" : ""}">${esc(c.status === "pending" ? "under review" : c.status)}</span></td></tr>`).join("")}</table>` : `<p class="muted">No earnings yet — share your link to get started.</p>`}</div>
+    <div class="g2"><div class="card"><b>Payout details</b><input class="f" id="py" value="${esc(a.payout || "")}"><button class="btn sm" id="sp">Save</button> <span class="muted" id="sm"></span></div>
+    <div class="card"><b>Change password</b><input class="f" id="pc" type="password" placeholder="Current password"><input class="f" id="pn" type="password" placeholder="New password (8+)"><button class="btn sm" id="pg">Change</button> <span class="muted" id="pm"></span></div></div>`;
+  $("#cp").onclick = () => navigator.clipboard?.writeText(link).then(() => ($("#cp").textContent = "✓ Copied"), () => prompt("Your link", link));
+  $("#sp").onclick = async () => { try { await api("payout", { payout: $("#py").value }); $("#sm").textContent = "Saved"; } catch (e) { $("#sm").textContent = e.message; } };
+  $("#pg").onclick = async () => { try { await api("password", { current: $("#pc").value, password: $("#pn").value }); $("#pm").textContent = "Changed"; } catch (e) { $("#pm").textContent = e.message; } };
+}
+render();
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@
 // shoppers who arrived through it (within 30 days) are credited to them, plus a log of their admin actions.
 export const PERMS = { dashboard: "Dashboard", insights: "Insights", orders: "Orders", reviews: "Reviews", draws: "Prize Draw", spinwin: "Spin & Win",
   messages: "Messages", products: "Products", import: "Import from CJ", live: "Live & Video", promos: "Promotions", discounts: "Vouchers",
-  subscribers: "Subscribers", tiles: "Homepage tiles", setup: "Setup" };
+  subscribers: "Subscribers", tiles: "Homepage tiles", setup: "Setup", affiliates: "Affiliates" };
 
 // Which tab an admin API call belongs to. "*" = harmless lookups every signed-in employee needs; "owner" = owner only.
 export function permFor(path, m) {
@@ -15,7 +15,7 @@ export function permFor(path, m) {
   const first = p.split("/")[0];
   return ({ stats: "dashboard", sync: "dashboard", insights: "insights", "cart-offer": "insights", orders: "orders", reviews: "reviews", draws: "draws",
     turnstile: "draws", spins: "spinwin", chats: "messages", products: "products", "cat-rules": "products", cj: "import", live: "live", media: "live",
-    promos: "promos", gifts: "promos", discounts: "discounts", subscribers: "subscribers", tiles: "tiles", hero: "tiles", seo: "setup", collections: "setup" })[first] || "owner";
+    promos: "promos", gifts: "promos", discounts: "discounts", subscribers: "subscribers", tiles: "tiles", hero: "tiles", seo: "setup", collections: "setup", affiliates: "affiliates" })[first] || "owner";
 }
 
 const enc = new TextEncoder(), hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
