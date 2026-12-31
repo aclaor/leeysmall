@@ -437,7 +437,7 @@ async function products() {
         <button class="btn sm accent" data-bulk="publish">Publish</button><button class="btn sm ghost" data-bulk="hide">Hide</button>
         <select class="inp" id="bcat" style="width:auto;padding:7px 10px"><option value="">Move to category…</option>${collections.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select>
         <button class="btn sm ghost" id="bflash">⚡ Sale…</button>
-        <select class="inp" id="bmk" style="width:auto;padding:7px 10px"><option value="">Set price markup…</option>${[2, 2.5, 3, 3.5, 4].map((x) => `<option value="${x}">${x}× cost</option>`).join("")}</select>
+        <select class="inp" id="bmk" style="width:auto;padding:7px 10px"><option value="">Set price markup…</option>${[2, 2.5, 3, 3.5, 4].map((x) => `<option value="${x}">${x}× cost</option>`).join("")}<option value="custom">Custom…</option></select>
         <button class="btn sm danger" data-bulk="delete">Delete</button><button class="btn sm ghost" id="bclear">Clear</button></div></div>` : "";
     if (!n) return;
     const run = async (action, extra = {}) => {
@@ -461,7 +461,10 @@ async function products() {
         try { await api("/api/admin/promos", "POST", { label: f.label.value, percent: f.percent.value, scope: "products", target: [...ps.selected], ...readWhen(f) });
           m.remove(); toast("Sale saved"); } catch (er) { toast(er.message); } };
     };
-    $("#bmk").onchange = (e) => e.target.value && confirm(`Reprice ${n} product${n === 1 ? "" : "s"} to ${e.target.value}× their cost?`) ? run("markup", { markup: Number(e.target.value) }) : (e.target.value = "");
+    $("#bmk").onchange = (e) => {
+      const mk = e.target.value === "custom" ? askMarkup() : Number(e.target.value);
+      if (mk && confirm(`Reprice ${n} product${n === 1 ? "" : "s"} to ${mk}× their cost (${Math.round((mk - 1) * 100)}% markup)?`)) run("markup", { markup: mk }); else e.target.value = "";
+    };
     $("#bclear").onclick = () => { ps.selected.clear(); renderTable(); };
   };
   main().querySelectorAll("[data-status]").forEach((b) => (b.onclick = () => { ps.status = b.dataset.status; products(); }));
@@ -674,7 +677,7 @@ async function importCj() {
       <label class="flex" style="font-size:14px;gap:8px">Import into
         <select class="inp" id="cjTarget" style="width:auto"><option value="auto">Auto-match category</option>${collections.map((c) => `<option value="${c.id}" ${st.target === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
       <label class="flex" style="font-size:14px;gap:8px">Markup
-        <select class="inp" id="cjMarkup" style="width:auto">${[2, 2.5, 3, 3.5].map((x) => `<option value="${x}" ${st.markup === x ? "selected" : ""}>${x}× cost</option>`).join("")}</select></label>
+        <select class="inp" id="cjMarkup" style="width:auto">${[...new Set([2, 2.5, 3, 3.5, st.markup])].sort((a, b) => a - b).map((x) => `<option value="${x}" ${st.markup === x ? "selected" : ""}>${x}× cost</option>`).join("")}<option value="custom">Custom…</option></select></label>
       <label class="flex" style="font-size:14px;gap:6px;color:var(--ink-2)"><input type="checkbox" id="cjPublish" ${st.publish ? "checked" : ""}> Publish straight to the store (otherwise saved as drafts)</label></div>
     <div id="res"></div>
     <div id="bulkbar" class="panel" style="position:sticky;bottom:12px;z-index:5;display:none;margin-top:16px;box-shadow:var(--glow)"></div>`;
@@ -690,7 +693,11 @@ async function importCj() {
   f.lv3.onchange = () => { st.lv3 = f.lv3.value; };
   f.onsubmit = (e) => { e.preventDefault(); Object.assign(st, { q: f.q.value.trim(), sort: f.sort.value, us: f.us.checked, lv3: f.lv3.value, page: 1 }); if (st.lv1 || st.q) st.preset = st.lv1 ? "" : st.preset; cjRun(); };
   $("#cjTarget").onchange = (e) => { st.target = e.target.value; renderResults(); };
-  $("#cjMarkup").onchange = (e) => { st.markup = Number(e.target.value); renderResults(); };
+  $("#cjMarkup").onchange = (e) => {
+    const sel = e.target, mk = sel.value === "custom" ? askMarkup(st.markup) : Number(sel.value);
+    if (mk) { st.markup = mk; if (![...sel.options].some((o) => Number(o.value) === mk)) sel.add(new Option(mk + "× cost", mk), sel.options.length - 1); }
+    sel.value = String(st.markup); renderResults();
+  };
   $("#cjPublish").onchange = (e) => { st.publish = e.target.checked; };
   if (st.results) renderResults();
   renderBulk();
@@ -1272,4 +1279,14 @@ async function affiliatesAdmin() {
     const pa = $(".pa", tr); if (pa) pa.onclick = () => { if (confirm(`Did you already send ${money(a.stats.approved)} to ${a.payout || a.email}? This marks it as paid.`)) go({ action: "payall", id: a.id }, "Marked paid"); };
   });
   main().querySelectorAll("tr[data-c] .cs").forEach((b) => (b.onclick = () => go({ action: "commission", id: +b.closest("tr").dataset.c, status: b.dataset.s }, "Saved")));
+}
+
+// Custom markup: "2.2" or "2.2x" = 2.2× cost; "120%" = cost + 120% (2.2×). Allowed 1.1× to 10×.
+function askMarkup(cur) {
+  const v = prompt("Custom price markup\n\nType a multiplier like 2.2 (= 2.2× cost)\nor a percentage like 120% (= cost + 120%).\nAllowed: 1.1× to 10×.", cur ? String(cur) : "2.2");
+  if (v == null || !v.trim()) return null;
+  const t = v.trim().toLowerCase().replace(/[×x\s]/g, "");
+  const mk = t.endsWith("%") ? 1 + parseFloat(t) / 100 : parseFloat(t);
+  if (!(mk >= 1.1 && mk <= 10)) { toast("Markup must be between 1.1× and 10× (10% to 900%)"); return null; }
+  return Math.round(mk * 100) / 100;
 }
