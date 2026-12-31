@@ -2,7 +2,7 @@
 // Pages: network first (always fresh), falls back to the cached shell when offline.
 // Static files: served from cache, refreshed in the background.
 // API, checkout, admin and payments: never cached.
-const VERSION = "lp-v28";
+const VERSION = "lp-v29";
 const SHELL = ["/", "/styles.css", "/app.js", "/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png", "/offline.html"];
 
 self.addEventListener("install", (e) => {
@@ -30,7 +30,7 @@ self.addEventListener("fetch", (e) => {
   const isFont = /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname);
   if (sameOrigin || isFont) {
     e.respondWith(caches.match(req).then((hit) => {
-      const net = fetch(req).then((res) => { if (res.ok || res.type === "opaque") { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); } return res; }).catch(() => hit);
+      const net = fetch(req).then((res) => { if ((res.ok && res.status !== 206) || res.type === "opaque") { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); } return res; }).catch(() => hit);
       return hit || net;
     }));
   }
